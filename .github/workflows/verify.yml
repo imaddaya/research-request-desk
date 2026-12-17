@@ -1,0 +1,39 @@
+name: Verify research workflow
+on: workflow_dispatch
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:18
+        env:
+          POSTGRES_USER: researchdesk
+          POSTGRES_PASSWORD: local-ci-example
+          POSTGRES_DB: researchdesk_tests
+        ports: ['5432:5432']
+        options: --health-cmd pg_isready --health-interval 5s --health-timeout 5s --health-retries 10
+    env:
+      RESEARCHDESK_TEST_CONNECTION: Host=localhost;Port=5432;Database=researchdesk_tests;Username=researchdesk;Password=local-ci-example
+      ResearchDesk__ConnectionString: Host=localhost;Port=5432;Database=researchdesk_tests;Username=researchdesk;Password=local-ci-example
+      ResearchDesk__SeedDemo: 'true'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - run: dotnet test backend.tests/ResearchDesk.Tests.csproj --nologo
+      - run: npm ci && npm test && npm run build
+        working-directory: frontend
+      - run: mkdir -p backend/wwwroot && cp -r frontend/dist/research-desk/browser/* backend/wwwroot/
+      - run: dotnet build backend/ResearchDesk.csproj -c Release --nologo
+      - run: dotnet backend/bin/Release/net10.0/ResearchDesk.dll --urls http://127.0.0.1:5189 --contentRoot "$PWD/backend" > /tmp/researchdesk.log 2>&1 &
+      - run: for i in $(seq 1 30); do curl --fail http://127.0.0.1:5189/api/health && exit 0; sleep 1; done; cat /tmp/researchdesk.log; exit 1
+      - run: npx playwright install --with-deps chromium && npx playwright test
+        working-directory: frontend

@@ -1,0 +1,76 @@
+<div class="shell">
+  <header class="topbar">
+    <a class="brand" href="/" aria-label="Research Request Desk home"><span class="brand-mark" aria-hidden="true">r<span>.</span></span><span>RESEARCH<br><strong>REQUEST DESK</strong></span></a>
+    <span class="environment"><span aria-hidden="true"></span>Local workspace <span class="divider">/</span> Synthetic data</span>
+  </header>
+  <main>
+    <div class="page-heading"><div><p class="eyebrow">RESEARCH OPERATIONS</p><h1>A clear path from<br class="mobile-break"> question to insight.</h1><p class="intro">Capture the brief. Assign an analyst. Keep the work moving.</p></div><button class="primary create-button" (click)="openCreate()"><span aria-hidden="true">＋</span> New request</button></div>
+    <section class="summary" aria-label="All requests summary">
+      <article><span class="metric-label">Open requests</span><strong>{{ loading() ? '—' : queue().summary.open }}</strong><span class="metric-detail">Awaiting research or in progress</span></article>
+      <article><span class="metric-label">In review <i class="dot teal"></i></span><strong>{{ loading() ? '—' : queue().summary.inReview }}</strong><span class="metric-detail">With the research team</span></article>
+      <article><span class="metric-label">Completed</span><strong>{{ loading() ? '—' : queue().summary.completed }}</strong><span class="metric-detail">Research delivered</span></article>
+      <article class="overdue-metric"><span class="metric-label">Overdue <i class="dot amber"></i></span><strong>{{ loading() ? '—' : queue().summary.overdue }}</strong><span class="metric-detail">Open beyond the due date</span></article>
+    </section>
+    <div class="workspace" [class.has-detail]="selected() || detailLoading() || detailError()">
+      <section class="queue-panel" aria-labelledby="queue-title" [attr.aria-busy]="loading()">
+        <div class="section-heading"><div><h2 id="queue-title">Request queue</h2><p>Every brief, one shared view.</p></div><span class="count">{{ queue().items.length }} {{ queue().items.length === 1 ? 'request' : 'requests' }}</span></div>
+        <div class="filters">
+          <label class="search-field"><span class="sr-only">Search requests</span><span aria-hidden="true">⌕</span><input type="search" [(ngModel)]="filters.search" (ngModelChange)="search()" placeholder="Search title or subject"></label>
+          <label><span class="sr-only">Filter by status</span><select aria-label="Filter by status" [(ngModel)]="filters.status" (ngModelChange)="loadQueue()"><option value="">All statuses</option><option>New</option><option>In review</option><option>Completed</option></select></label>
+          <label><span class="sr-only">Filter by priority</span><select aria-label="Filter by priority" [(ngModel)]="filters.priority" (ngModelChange)="loadQueue()"><option value="">All priorities</option><option>High</option><option>Medium</option><option>Low</option></select></label>
+          <label><span class="sr-only">Filter by owner</span><select aria-label="Filter by owner" [(ngModel)]="filters.ownerId" (ngModelChange)="loadQueue()"><option value="">All owners</option><option value="unassigned">Unassigned</option>@for (analyst of analysts(); track analyst.id) {<option [value]="analyst.id">{{ analyst.name }}</option>}</select></label>
+        </div>
+        @if (queueError()) {<div class="error queue-error" role="alert"><span>{{ queueError() }}</span><button class="text-button" (click)="refresh()">Try again</button></div>}
+        @if (loading()) {<div class="state" role="status"><span class="spinner"></span><h3>Loading the request queue</h3><p>Getting the latest research briefs.</p></div>}
+        @else if (!queueError() && !queue().items.length) {<div class="state"><span class="empty-symbol" aria-hidden="true">≡</span><h3>No requests in this view</h3><p>Try another search or clear your filters.</p><button class="secondary" (click)="clearFilters()">Clear filters</button></div>}
+        @else if (!queueError()) {
+          <div class="table-scroll"><table><thead><tr><th scope="col">REQUEST / SUBJECT</th><th scope="col">STATUS</th><th scope="col">PRIORITY</th><th scope="col">OWNER</th><th scope="col">DUE DATE</th></tr></thead><tbody>
+            @for (request of queue().items; track request.id) {
+              <tr [class.selected]="selected()?.id === request.id"><td class="request-cell"><span class="request-id">RD-{{ request.id.toString().padStart(3, '0') }}</span><button class="request-link" [attr.aria-pressed]="selected()?.id === request.id" (click)="select(request.id)" [disabled]="busy()">{{ request.title }}</button><span class="subject">{{ request.subject }}</span></td><td><span class="status" [class.review]="request.status === 'In review'" [class.completed]="request.status === 'Completed'"><i></i>{{ request.status }}</span></td><td><span class="priority" [class.high]="request.priority === 'High'" [class.low]="request.priority === 'Low'"><span aria-hidden="true">{{ request.priority === 'High' ? '↑' : request.priority === 'Low' ? '↓' : '−' }}</span> {{ request.priority }}</span></td><td><span class="owner"><span class="avatar" aria-hidden="true">{{ initials(request.ownerName) }}</span><span>{{ request.ownerName }}</span></span></td><td><span class="due" [class.late]="overdue(request)">{{ (request.dueDate + 'T00:00:00Z') | date:'MMM d, y':'UTC' }}</span>@if (overdue(request)) {<span class="overdue-label">Overdue</span>}</td></tr>
+            }
+          </tbody></table></div>
+          <div class="table-footer"><span>{{ queue().items.length }} {{ queue().items.length === 1 ? 'request' : 'requests' }} in this view</span><span>Select a title to open its brief <span aria-hidden="true">↗</span></span></div>
+        }
+      </section>
+      @if (selected() || detailLoading() || detailError()) {
+        <aside class="detail-panel" aria-label="Request details" [attr.aria-busy]="busy() || detailLoading()">
+          <div class="detail-top"><span class="eyebrow">REQUEST DETAILS</span><button class="icon-button" aria-label="Close request details" (click)="closeDetail()" [disabled]="busy()">×</button></div>
+          @if (detailLoading()) {<div class="state" role="status"><span class="spinner"></span><p>Loading request…</p></div>}
+          @if (detailError()) {<div class="error" role="alert">{{ detailError() }}@if (conflict()) {<p>Your draft is preserved. Reloading replaces it with the latest saved record.</p><button class="secondary" (click)="reload()">Reload latest record</button>}</div>}
+          @if (selected(); as request) {
+            <span class="request-id">RD-{{ request.id.toString().padStart(3, '0') }} <span class="version">· Version {{ request.version }}</span></span><h2 class="detail-title">{{ request.title }}</h2>
+            <div class="workflow"><span class="status" [class.review]="request.status === 'In review'" [class.completed]="request.status === 'Completed'"><i></i>{{ request.status }}</span><button class="secondary small" (click)="transition()" [disabled]="busy() || conflict() || request.ownerId === null">{{ request.status === 'New' ? 'Start review →' : request.status === 'In review' ? 'Complete request ✓' : 'Reopen review ↗' }}</button></div>
+            @if (request.ownerId === null) {<p class="helper">Assign an owner and save before starting review.</p>}
+            @if (notice()) {<p class="notice" role="status">{{ notice() }}</p>}
+            <form (submit)="save($event)">
+              <fieldset [disabled]="busy() || request.status === 'Completed' || conflict()">
+                <label>Title<input name="title" [(ngModel)]="draft.title" required minlength="5" maxlength="120"></label>
+                <label>Subject<input name="subject" [(ngModel)]="draft.subject" required minlength="2" maxlength="60"></label>
+                <div class="form-row"><label>Owner<select aria-label="Owner" name="owner" [(ngModel)]="draft.ownerId"><option [ngValue]="null">Unassigned</option>@for (analyst of analysts(); track analyst.id) {<option [ngValue]="analyst.id">{{ analyst.name }}</option>}</select></label><label>Priority<select aria-label="Priority" name="priority" [(ngModel)]="draft.priority"><option>High</option><option>Medium</option><option>Low</option></select></label></div>
+                <label>Due date<input type="date" name="dueDate" [(ngModel)]="draft.dueDate" required></label>
+                <label>Research brief<textarea name="description" [(ngModel)]="draft.description" required minlength="10" maxlength="2000" rows="5"></textarea></label>
+                @if (request.status !== 'Completed') {<button type="submit" class="primary save-button">{{ busy() ? 'Saving…' : 'Save changes' }}</button>}
+              </fieldset>
+              @if (request.status === 'Completed') {<p class="helper">Reopen review to edit this brief. You can still add notes.</p>}
+            </form>
+            <section class="activity"><h3>Notes & activity</h3><form (submit)="addNote($event)"><label><span class="sr-only">Add a note</span><textarea name="note" [(ngModel)]="note" placeholder="Add context or a research update…" rows="3" required maxlength="2000" [disabled]="busy() || conflict()"></textarea></label><button type="submit" class="secondary small" [disabled]="busy() || conflict() || !note.trim()">Add note</button></form><ol class="activity-list">@for (event of activity(); track event.id) {<li><span class="activity-dot" aria-hidden="true"></span><span class="activity-kind">{{ event.kind }}</span><p>{{ event.message }}</p><time [attr.datetime]="event.createdAt">{{ event.createdAt | date:'MMM d, y · HH:mm' }}</time></li>}</ol></section>
+          }
+        </aside>
+      }
+    </div>
+    <footer><span class="footer-brand">Research Request Desk</span><span>A local workflow demonstration · All records are synthetic</span></footer>
+  </main>
+</div>
+<dialog #createDialog aria-labelledby="create-title" (cancel)="busy() ? $event.preventDefault() : null">
+  <div class="dialog-heading"><div><p class="eyebrow">START WITH A QUESTION</p><h2 id="create-title">New research request</h2></div><button class="icon-button" aria-label="Close new request" [disabled]="busy()" (click)="createDialog.close()">×</button></div>
+  <p class="dialog-intro">Give your analyst a clear brief and a date to work toward.</p>
+  @if (createError()) {<div class="error" role="alert">{{ createError() }}</div>}
+  <form (submit)="create($event)"><fieldset [disabled]="busy()">
+    <label>Request title<input name="newTitle" [(ngModel)]="newDraft.title" required minlength="5" maxlength="120" placeholder="What do you need to understand?" autofocus></label>
+    <label>Subject<input name="newSubject" [(ngModel)]="newDraft.subject" required minlength="2" maxlength="60" placeholder="e.g. Sector research"></label>
+    <div class="form-row"><label>Owner<select aria-label="Owner" name="newOwner" [(ngModel)]="newDraft.ownerId"><option [ngValue]="null">Unassigned</option>@for (analyst of analysts(); track analyst.id) {<option [ngValue]="analyst.id">{{ analyst.name }}</option>}</select></label><label>Priority<select aria-label="Priority" name="newPriority" [(ngModel)]="newDraft.priority"><option>High</option><option>Medium</option><option>Low</option></select></label></div>
+    <label>Due date<input type="date" name="newDueDate" [(ngModel)]="newDraft.dueDate" required></label>
+    <label>Research brief<textarea name="newDescription" [(ngModel)]="newDraft.description" required minlength="10" maxlength="2000" rows="4" placeholder="Outline the question, context, and expected outcome."></textarea></label>
+    <div class="dialog-actions"><button type="button" class="secondary" (click)="createDialog.close()">Cancel</button><button type="submit" class="primary">{{ busy() ? 'Creating…' : 'Create request' }}</button></div>
+  </fieldset></form>
+</dialog>

@@ -1,0 +1,70 @@
+import { test, expect } from '@playwright/test';
+
+test('create, assign, review, complete, annotate and reopen a research brief', async ({ page }) => {
+  const title = `Browser workflow ${Date.now()}`;
+  await page.goto('/');
+  await expect(page.getByRole('heading', {name: 'Request queue'})).toBeVisible();
+  await page.getByRole('button', {name: 'New request', exact: true}).click();
+  const dialog = page.getByRole('dialog');
+  await dialog.getByLabel('Request title').fill(title);
+  await dialog.getByLabel('Subject', {exact:true}).fill('Synthetic sector study');
+  await dialog.getByLabel('Due date').fill('2027-02-20');
+  await dialog.getByLabel('Research brief').fill('Compare synthetic sector themes and outline the main drivers.');
+  await dialog.getByRole('button', {name:'Create request', exact:true}).click();
+  await expect(dialog).not.toBeVisible();
+  const panel = page.getByRole('complementary', {name:'Request details'});
+  await expect(panel.getByRole('heading', {name:title})).toBeVisible();
+  await expect(page.locator('tbody tr').filter({has:page.getByRole('button',{name:title,exact:true})}).locator('.due')).toHaveText('Feb 20, 2027');
+  await expect(panel.getByRole('button', {name:'Start review'})).toBeDisabled();
+  await panel.getByLabel('Owner', {exact:true}).selectOption({label:'Maya Chen'});
+  await panel.getByRole('button', {name:'Save changes'}).click();
+  await expect(panel.getByText('Changes saved.', {exact:true})).toBeVisible();
+  await panel.getByRole('button', {name:'Start review'}).click();
+  await expect(panel.getByRole('button', {name:'Complete request'})).toBeVisible();
+  await panel.getByRole('button', {name:'Complete request'}).click();
+  await expect(panel.getByLabel('Title', {exact:true})).toBeDisabled();
+  await panel.getByLabel('Add a note', {exact:true}).fill('Final synthesis is ready for the synthetic requester.');
+  await panel.getByRole('button', {name:'Add note', exact:true}).click();
+  await expect(panel.getByText('Final synthesis is ready for the synthetic requester.', {exact:true})).toBeVisible();
+  await panel.getByRole('button', {name:'Reopen review'}).click();
+  await expect(panel.getByLabel('Title', {exact:true})).toBeEnabled();
+  await page.reload();
+  await page.getByRole('searchbox', {name:'Search requests'}).fill(title);
+  await page.getByRole('button', {name:title, exact:true}).click();
+  await expect(page.getByRole('complementary').getByText('Final synthesis is ready for the synthetic requester.', {exact:true})).toBeVisible();
+});
+
+test('mobile filters, empty view and connection retry remain usable', async ({page}) => {
+  await page.setViewportSize({width:390,height:844});
+  await page.goto('/');
+  await expect(page.getByRole('heading',{name:'Request queue'})).toBeVisible();
+  expect(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth)).toBeTruthy();
+  await page.getByRole('searchbox',{name:'Search requests'}).fill('does-not-exist-unique-brief');
+  await expect(page.getByRole('heading',{name:'No requests in this view'})).toBeVisible();
+  await page.getByRole('button',{name:'Clear filters'}).click();
+  await expect(page.locator('tbody tr').first()).toBeVisible();
+  await page.route(/\/api\/requests(?:\?.*)?$/, route=>route.abort());
+  await page.getByLabel('Filter by priority',{exact:true}).selectOption('High');
+  await expect(page.getByRole('button',{name:'Try again'})).toBeVisible();
+  await page.unroute(/\/api\/requests(?:\?.*)?$/);
+  await page.getByRole('button',{name:'Try again'}).click();
+  await expect(page.locator('tbody tr').first()).toBeVisible();
+});
+
+test('stale saves preserve the draft until an explicit reload', async ({page, request}) => {
+  const created = await request.post('/api/requests', {data:{title:`Concurrency browser ${Date.now()}`,subject:'Synthetic test',description:'Test optimistic concurrency through the actual UI.',priority:'Medium',ownerId:1,dueDate:'2027-01-20'}});
+  expect(created.ok()).toBeTruthy();
+  const detail = await created.json();
+  await page.goto('/');
+  await page.getByRole('button', {name:detail.request.title,exact:true}).click();
+  const panel = page.getByRole('complementary');
+  await panel.getByLabel('Research brief').fill('Unsaved local draft that must survive a stale update.');
+  const updated = await request.post(`/api/requests/${detail.request.id}/notes`, {data:{version:detail.request.version,body:'Concurrent update from another session.'}});
+  expect(updated.ok()).toBeTruthy();
+  await panel.getByRole('button', {name:'Save changes'}).click();
+  await expect(panel.getByRole('button', {name:'Reload latest record'})).toBeVisible();
+  await expect(panel.getByLabel('Research brief')).toHaveValue('Unsaved local draft that must survive a stale update.');
+  await panel.getByRole('button', {name:'Reload latest record'}).click();
+  await expect(panel.getByLabel('Research brief')).toHaveValue('Test optimistic concurrency through the actual UI.');
+  await expect(panel.getByText('Concurrent update from another session.', {exact:true})).toBeVisible();
+});

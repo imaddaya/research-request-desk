@@ -1,0 +1,12 @@
+.local/
+**/bin/
+**/obj/
+**/node_modules/
+**/.angular/
+**/dist/
+**/wwwroot/
+**/TestResults/
+playwright-report/
+test-results/
+.env
+*.log
